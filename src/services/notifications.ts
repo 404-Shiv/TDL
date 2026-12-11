@@ -1,8 +1,11 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import type { TodoItem } from '../types/todo';
 
 export const REMINDER_CHANNEL_ID = 'tdl-reminders';
+const WATER_NOTIF_ID_KEY = 'tdl.waterNotificationId';
+const STUDY_NOTIF_ID_KEY = 'tdl.studyNotificationId';
 
 if (Platform.OS !== 'web') {
   Notifications.setNotificationHandler({
@@ -140,5 +143,95 @@ export async function sendTestPopupNotification(
     return true;
   } catch {
     return false;
+  }
+}
+
+export async function cancelHourlyWaterReminder(): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    const existingId = await AsyncStorage.getItem(WATER_NOTIF_ID_KEY);
+    if (existingId) {
+      await Notifications.cancelScheduledNotificationAsync(existingId);
+      await AsyncStorage.removeItem(WATER_NOTIF_ID_KEY);
+    }
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
+export async function scheduleHourlyWaterReminder(): Promise<string | null> {
+  if (Platform.OS === 'web') return null;
+
+  await cancelHourlyWaterReminder();
+
+  try {
+    const granted = await initNotifications();
+    if (!granted) return null;
+
+    const id = await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'Drink Water',
+        body: 'Hourly reminder: take a moment to drink a glass of water.',
+        data: { kind: 'water-hourly' },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+        seconds: 3600,
+        repeats: true,
+        ...(Platform.OS === 'android' ? { channelId: REMINDER_CHANNEL_ID } : {}),
+      },
+    });
+
+    await AsyncStorage.setItem(WATER_NOTIF_ID_KEY, id);
+    return id;
+  } catch {
+    return null;
+  }
+}
+
+export async function cancelStudyEndNotification(): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    const existingId = await AsyncStorage.getItem(STUDY_NOTIF_ID_KEY);
+    if (existingId) {
+      await Notifications.cancelScheduledNotificationAsync(existingId);
+      await AsyncStorage.removeItem(STUDY_NOTIF_ID_KEY);
+    }
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
+export async function scheduleStudyEndNotification(
+  endTimestampMs: number,
+  durationMinutes: number
+): Promise<string | null> {
+  if (Platform.OS === 'web') return null;
+
+  await cancelStudyEndNotification();
+  if (endTimestampMs <= Date.now()) return null;
+
+  try {
+    const granted = await initNotifications();
+    if (!granted) return null;
+
+    const hrs = (durationMinutes / 60).toFixed(1).replace(/\.0$/, '');
+    const id = await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'Study Session Complete',
+        body: `Great focus! Your ${hrs}h study lock has finished.`,
+        data: { kind: 'study-complete' },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: new Date(endTimestampMs),
+        ...(Platform.OS === 'android' ? { channelId: REMINDER_CHANNEL_ID } : {}),
+      },
+    });
+
+    await AsyncStorage.setItem(STUDY_NOTIF_ID_KEY, id);
+    return id;
+  } catch {
+    return null;
   }
 }

@@ -4,7 +4,7 @@ export type Priority = 'low' | 'med' | 'high';
 
 export type FilterMode = 'all' | 'active' | 'done';
 
-export type AppTab = 'tasks' | 'calendar' | 'review';
+export type AppTab = 'tasks' | 'calendar' | 'review' | 'study';
 
 export interface Subtask {
   id: string;

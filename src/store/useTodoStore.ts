@@ -9,6 +9,12 @@ interface PersistedState {
   version: 1;
   ageGroup: AgeGroup;
   hasOnboarded: boolean;
+  waterReminderEnabled?: boolean;
+  studyLockUntil?: number | null;
+  studyMinutes?: number;
+  studySessionsCompleted?: number;
+  allowCallsInStudy?: boolean;
+  allowWhatsAppInStudy?: boolean;
   tasks: TodoItem[];
   completedCountTotal: number;
 }
@@ -16,6 +22,12 @@ interface PersistedState {
 interface TodoStore {
   ageGroup: AgeGroup;
   hasOnboarded: boolean;
+  waterReminderEnabled: boolean;
+  studyLockUntil: number | null;
+  studyMinutes: number;
+  studySessionsCompleted: number;
+  allowCallsInStudy: boolean;
+  allowWhatsAppInStudy: boolean;
   filter: FilterMode;
   selectedDate: string;
   tasks: TodoItem[];
@@ -25,6 +37,11 @@ interface TodoStore {
 
   hydrate: () => Promise<void>;
   setAgeGroup: (ageGroup: AgeGroup, markOnboarded?: boolean) => void;
+  setWaterReminderEnabled: (enabled: boolean) => void;
+  setStudyMinutes: (minutes: number) => void;
+  startStudyLock: (minutes?: number) => number;
+  endStudyLock: (completed: boolean) => void;
+  setStudyExceptions: (patch: { allowCallsInStudy?: boolean; allowWhatsAppInStudy?: boolean }) => void;
   setFilter: (filter: FilterMode) => void;
   setSelectedDate: (dateKey: string) => void;
   addTask: (input: {
@@ -109,11 +126,31 @@ function schedulePersist(state: PersistedState) {
   }, 120);
 }
 
-function toPersisted(s: Pick<TodoStore, 'ageGroup' | 'hasOnboarded' | 'tasks' | 'completedCountTotal'>): PersistedState {
+function toPersisted(
+  s: Pick<
+    TodoStore,
+    | 'ageGroup'
+    | 'hasOnboarded'
+    | 'waterReminderEnabled'
+    | 'studyLockUntil'
+    | 'studyMinutes'
+    | 'studySessionsCompleted'
+    | 'allowCallsInStudy'
+    | 'allowWhatsAppInStudy'
+    | 'tasks'
+    | 'completedCountTotal'
+  >
+): PersistedState {
   return {
     version: 1,
     ageGroup: s.ageGroup,
     hasOnboarded: s.hasOnboarded,
+    waterReminderEnabled: s.waterReminderEnabled,
+    studyLockUntil: s.studyLockUntil,
+    studyMinutes: s.studyMinutes,
+    studySessionsCompleted: s.studySessionsCompleted,
+    allowCallsInStudy: s.allowCallsInStudy,
+    allowWhatsAppInStudy: s.allowWhatsAppInStudy,
     tasks: s.tasks,
     completedCountTotal: s.completedCountTotal,
   };
@@ -173,6 +210,12 @@ function sanitizeTodoItem(raw: unknown): TodoItem | null {
 export const useTodoStore = create<TodoStore>((set, get) => ({
   ageGroup: 'adults',
   hasOnboarded: false,
+  waterReminderEnabled: true,
+  studyLockUntil: null,
+  studyMinutes: 60,
+  studySessionsCompleted: 0,
+  allowCallsInStudy: true,
+  allowWhatsAppInStudy: true,
   filter: 'all',
   selectedDate: TODAY_KEY,
   tasks: INITIAL_TASKS,
@@ -195,6 +238,24 @@ export const useTodoStore = create<TodoStore>((set, get) => ({
         set({
           ageGroup: isValidAgeGroup(parsed.ageGroup) ? parsed.ageGroup : 'adults',
           hasOnboarded: Boolean(parsed.hasOnboarded),
+          waterReminderEnabled:
+            typeof parsed.waterReminderEnabled === 'boolean' ? parsed.waterReminderEnabled : true,
+          studyLockUntil:
+            typeof parsed.studyLockUntil === 'number' && parsed.studyLockUntil > Date.now()
+              ? parsed.studyLockUntil
+              : null,
+          studyMinutes:
+            typeof parsed.studyMinutes === 'number' && parsed.studyMinutes >= 1 && parsed.studyMinutes <= 1440
+              ? parsed.studyMinutes
+              : 60,
+          studySessionsCompleted:
+            typeof parsed.studySessionsCompleted === 'number' && parsed.studySessionsCompleted >= 0
+              ? parsed.studySessionsCompleted
+              : 0,
+          allowCallsInStudy:
+            typeof parsed.allowCallsInStudy === 'boolean' ? parsed.allowCallsInStudy : true,
+          allowWhatsAppInStudy:
+            typeof parsed.allowWhatsAppInStudy === 'boolean' ? parsed.allowWhatsAppInStudy : true,
           tasks,
           completedCountTotal:
             typeof parsed.completedCountTotal === 'number' &&
@@ -216,6 +277,58 @@ export const useTodoStore = create<TodoStore>((set, get) => ({
       const next = {
         ageGroup,
         hasOnboarded: markOnboarded ? true : state.hasOnboarded,
+      };
+      schedulePersist(toPersisted({ ...state, ...next }));
+      return next;
+    });
+  },
+
+  setWaterReminderEnabled: (enabled) => {
+    set((state) => {
+      const next = { waterReminderEnabled: enabled };
+      schedulePersist(toPersisted({ ...state, ...next }));
+      return next;
+    });
+  },
+
+  setStudyMinutes: (minutes) => {
+    const clamped = Math.max(1, Math.min(1440, Math.round(minutes)));
+    set((state) => {
+      const next = { studyMinutes: clamped };
+      schedulePersist(toPersisted({ ...state, ...next }));
+      return next;
+    });
+  },
+
+  startStudyLock: (minutes) => {
+    const duration = Math.max(1, Math.min(1440, Math.round(minutes ?? get().studyMinutes)));
+    const lockUntil = Date.now() + duration * 60_000;
+    set((state) => {
+      const next = { studyMinutes: duration, studyLockUntil: lockUntil };
+      schedulePersist(toPersisted({ ...state, ...next }));
+      return next;
+    });
+    return lockUntil;
+  },
+
+  endStudyLock: (completed) => {
+    set((state) => {
+      const next = {
+        studyLockUntil: null,
+        studySessionsCompleted: completed
+          ? state.studySessionsCompleted + 1
+          : state.studySessionsCompleted,
+      };
+      schedulePersist(toPersisted({ ...state, ...next }));
+      return next;
+    });
+  },
+
+  setStudyExceptions: (patch) => {
+    set((state) => {
+      const next = {
+        allowCallsInStudy: patch.allowCallsInStudy ?? state.allowCallsInStudy,
+        allowWhatsAppInStudy: patch.allowWhatsAppInStudy ?? state.allowWhatsAppInStudy,
       };
       schedulePersist(toPersisted({ ...state, ...next }));
       return next;

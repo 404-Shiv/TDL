@@ -9,7 +9,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { AgeProfile } from '../config/ageProfiles';
 import { COLORS, FONTS, RADII, SPACING } from '../theme/tokens';
-import { MinimalBadge } from './ui/MinimalBadge';
 import { MinimalCard } from './ui/MinimalCard';
 
 interface SummaryHeaderCardProps {
@@ -17,7 +16,9 @@ interface SummaryHeaderCardProps {
   totalCount: number;
   doneCount: number;
   completedCountTotal: number;
+  waterReminderEnabled: boolean;
   onPressAgeSwitch: () => void;
+  onToggleWaterReminder: () => void;
 }
 
 export const SummaryHeaderCard: React.FC<SummaryHeaderCardProps> = ({
@@ -25,7 +26,9 @@ export const SummaryHeaderCard: React.FC<SummaryHeaderCardProps> = ({
   totalCount,
   doneCount,
   completedCountTotal,
+  waterReminderEnabled,
   onPressAgeSwitch,
+  onToggleWaterReminder,
 }) => {
   const ratio = totalCount > 0 ? doneCount / totalCount : 0;
   const progress = useSharedValue(ratio);
@@ -52,20 +55,18 @@ export const SummaryHeaderCard: React.FC<SummaryHeaderCardProps> = ({
   const activeCount = totalCount - doneCount;
 
   return (
-    <MinimalCard
-      borderWidth={profile.borderWidth}
-      shadowOffset={3}
-      contentStyle={styles.cardContent}
-    >
-      <View style={styles.topRow}>
-        <View style={styles.titleBlock}>
-          <Text style={[styles.eyebrow, { fontSize: Math.round(11 * profile.typographyScale) }]}>
-            SUMMARY
+    <View style={styles.container}>
+      <View style={styles.topSettingsBar}>
+        <Pressable
+          onPress={onToggleWaterReminder}
+          accessibilityRole="button"
+          accessibilityLabel="Toggle hourly drink water reminder"
+          style={[styles.agePill, waterReminderEnabled && styles.waterPillOn]}
+        >
+          <Text style={[styles.agePillText, waterReminderEnabled && styles.waterPillTextOn]}>
+            {waterReminderEnabled ? 'Water 1h' : 'Water Off'}
           </Text>
-          <Text style={[styles.title, { fontSize: Math.round(22 * profile.typographyScale) }]}>
-            Today’s List
-          </Text>
-        </View>
+        </Pressable>
 
         <Pressable
           onPress={onPressAgeSwitch}
@@ -73,135 +74,86 @@ export const SummaryHeaderCard: React.FC<SummaryHeaderCardProps> = ({
           accessibilityLabel="Change age pace profile"
           style={styles.agePill}
         >
-          <Text style={styles.agePillText}>
-            {profile.label} · {profile.ageRange}
-          </Text>
+          <Text style={styles.agePillText}>{profile.label}</Text>
         </Pressable>
       </View>
 
-      <View style={styles.statsRow}>
-        <View style={styles.statBox}>
-          <Text style={styles.statLabel}>ACTIVE</Text>
-          <Text style={[styles.statValue, { fontSize: Math.round(16 * profile.typographyScale) }]}>
-            {activeCount}
+      <MinimalCard
+        borderWidth={profile.borderWidth}
+        shadowOffset={2}
+        contentStyle={styles.cardContent}
+      >
+        <View style={styles.topRow}>
+          <Text style={[styles.title, { fontSize: Math.round(16 * profile.typographyScale) }]}>
+            Today’s List
+          </Text>
+          <Text style={styles.inlineStats}>
+            {activeCount} active · {doneCount}/{totalCount} done · {profile.rewardLabel.toLowerCase()} {completedCountTotal}
           </Text>
         </View>
-        <View style={styles.statDivider} />
-        <View style={styles.statBox}>
-          <Text style={styles.statLabel}>TODAY</Text>
-          <Text style={[styles.statValue, { fontSize: Math.round(16 * profile.typographyScale) }]}>
-            {doneCount}/{totalCount}
-          </Text>
-        </View>
-        <View style={styles.statDivider} />
-        <View style={[styles.statBox, styles.rewardBox]}>
-          <Text numberOfLines={1} style={styles.statLabel}>
-            {profile.rewardLabel}
-          </Text>
-          <View style={styles.rewardRow}>
-            <Text style={[styles.statValue, styles.rewardValue, { fontSize: Math.round(16 * profile.typographyScale) }]}>
-              {completedCountTotal}
-            </Text>
-            <MinimalBadge label={profile.tagline} tone="neutral" mono={false} />
-          </View>
-        </View>
-      </View>
 
-      <View style={styles.progressTrack}>
-        <Animated.View style={[styles.progressFill, fillStyle]} />
-      </View>
-    </MinimalCard>
+        <View style={styles.progressTrack}>
+          <Animated.View style={[styles.progressFill, fillStyle]} />
+        </View>
+      </MinimalCard>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
+  container: {
+    gap: 6,
+  },
+  topSettingsBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 6,
+  },
   cardContent: {
-    padding: SPACING.lg,
-    gap: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    gap: 6,
   },
   topRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: SPACING.sm,
-  },
-  titleBlock: {
-    flex: 1,
-  },
-  eyebrow: {
-    fontFamily: FONTS.mono,
-    fontWeight: '600',
-    color: COLORS.inkMuted,
-    letterSpacing: 0.8,
   },
   title: {
     fontWeight: '700',
     color: COLORS.ink,
-    letterSpacing: -0.5,
-    marginTop: 2,
+    letterSpacing: -0.3,
+  },
+  inlineStats: {
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    fontWeight: '600',
+    color: COLORS.inkMuted,
   },
   agePill: {
     backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1.5,
     borderColor: COLORS.ink,
     borderRadius: RADII.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  waterPillOn: {
+    backgroundColor: COLORS.ink,
+  },
+  waterPillTextOn: {
+    color: COLORS.white,
   },
   agePillText: {
     fontFamily: FONTS.mono,
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.ink,
-  },
-  statsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.surfaceMuted,
-    borderRadius: RADII.sm,
-    borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
-    paddingVertical: SPACING.sm,
-    paddingHorizontal: SPACING.md,
-  },
-  statBox: {
-    flex: 0.8,
-  },
-  rewardBox: {
-    flex: 1.5,
-  },
-  statDivider: {
-    width: 1,
-    height: 26,
-    backgroundColor: COLORS.borderSubtle,
-    marginHorizontal: SPACING.sm,
-  },
-  statLabel: {
-    fontFamily: FONTS.mono,
     fontSize: 10,
     fontWeight: '600',
-    color: COLORS.inkMuted,
-    letterSpacing: 0.5,
-  },
-  statValue: {
-    fontFamily: FONTS.mono,
-    fontWeight: '700',
     color: COLORS.ink,
-    marginTop: 2,
-  },
-  rewardRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    columnGap: 6,
-    rowGap: 4,
-    flexWrap: 'wrap',
-    marginTop: 2,
-  },
-  rewardValue: {
-    marginTop: 0,
   },
   progressTrack: {
-    height: 7,
+    height: 5,
     backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADII.pill,
     borderWidth: 1,

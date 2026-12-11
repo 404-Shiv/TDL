@@ -73,3 +73,11 @@ export function getLast7Days(todayKey: string = toLocalDateKey()): { dateKey: st
   }
   return days;
 }
+
+export function getPrevious7Days(todayKey: string = toLocalDateKey()): string[] {
+  const keys: string[] = [];
+  for (let offset = -13; offset <= -7; offset++) {
+    keys.push(addDaysToKey(todayKey, offset));
+  }
+  return keys;
+}

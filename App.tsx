@@ -18,15 +18,21 @@ import { CelebrationOverlay } from './src/components/CelebrationOverlay';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { QuickAddBar } from './src/components/QuickAddBar';
 import { ReviewProgressView } from './src/components/ReviewProgressView';
+import { StudyModeView } from './src/components/StudyModeView';
 import { SummaryHeaderCard } from './src/components/SummaryHeaderCard';
 import { TaskDetailModal } from './src/components/TaskDetailModal';
 import { TaskRow } from './src/components/TaskRow';
 import { MinimalButton } from './src/components/ui/MinimalButton';
 import { AGE_PROFILES } from './src/config/ageProfiles';
 import {
+  cancelHourlyWaterReminder,
+  cancelStudyEndNotification,
   cancelTaskNotification,
   initNotifications,
+  scheduleHourlyWaterReminder,
+  scheduleStudyEndNotification,
   scheduleTaskNotification,
+  sendTestPopupNotification,
 } from './src/services/notifications';
 import { useTodoStore } from './src/store/useTodoStore';
 import { COLORS, FONTS, RADII, SPACING } from './src/theme/tokens';
@@ -36,6 +42,7 @@ const TABS: { id: AppTab; label: string }[] = [
   { id: 'tasks', label: 'Tasks' },
   { id: 'calendar', label: 'Calendar' },
   { id: 'review', label: 'Review' },
+  { id: 'study', label: 'Study' },
 ];
 
 const FILTERS: { id: FilterMode; label: string }[] = [
@@ -48,6 +55,12 @@ function MainScreen() {
   const {
     ageGroup,
     hasOnboarded,
+    waterReminderEnabled,
+    studyLockUntil,
+    studyMinutes,
+    studySessionsCompleted,
+    allowCallsInStudy,
+    allowWhatsAppInStudy,
     filter,
     selectedDate,
     tasks,
@@ -56,6 +69,11 @@ function MainScreen() {
     hydrated,
     hydrate,
     setAgeGroup,
+    setWaterReminderEnabled,
+    setStudyMinutes,
+    startStudyLock,
+    endStudyLock,
+    setStudyExceptions,
     setFilter,
     setSelectedDate,
     addTask,
@@ -98,6 +116,27 @@ function MainScreen() {
     const timer = setTimeout(() => setInAppPopup(null), 4500);
     return () => clearTimeout(timer);
   }, [inAppPopup]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (waterReminderEnabled) {
+      scheduleHourlyWaterReminder();
+      const hourlyTimer = setInterval(() => {
+        setInAppPopup({
+          title: 'Drink Water',
+          body: 'Hourly reminder: take a moment to drink a glass of water.',
+        });
+        if (Platform.OS === 'web') {
+          sendTestPopupNotification(
+            'Drink Water',
+            'Hourly reminder: take a moment to drink a glass of water.'
+          );
+        }
+      }, 3600_000);
+      return () => clearInterval(hourlyTimer);
+    }
+    cancelHourlyWaterReminder();
+  }, [hydrated, waterReminderEnabled]);
 
   useEffect(() => {
     if (hydrated && !hasOnboarded) {
@@ -168,6 +207,53 @@ function MainScreen() {
     }
   };
 
+  const handleToggleWaterReminder = () => {
+    const next = !waterReminderEnabled;
+    setWaterReminderEnabled(next);
+    if (next) {
+      setInAppPopup({
+        title: 'Drink Water',
+        body: 'Hourly reminder enabled — you will be reminded every hour.',
+      });
+      sendTestPopupNotification(
+        'Drink Water',
+        'Hourly reminder enabled — you will be reminded every hour.'
+      );
+    } else {
+      setInAppPopup({
+        title: 'Water Reminder Off',
+        body: 'Hourly hydration reminders paused.',
+      });
+    }
+  };
+
+  const handleStartStudyLock = (minutes: number) => {
+    const endMs = startStudyLock(minutes);
+    scheduleStudyEndNotification(endMs, minutes);
+  };
+
+  const handleEndStudyLock = (completed: boolean) => {
+    endStudyLock(completed);
+    cancelStudyEndNotification();
+    if (completed) {
+      setInAppPopup({
+        title: 'Study Session Complete',
+        body: 'Great focus! Your study lock has finished.',
+      });
+      if (Platform.OS === 'web') {
+        sendTestPopupNotification(
+          'Study Session Complete',
+          'Great focus! Your study lock has finished.'
+        );
+      }
+    }
+  };
+
+  const topActiveTaskTitle = useMemo(
+    () => tasks.find((t) => !t.done)?.title,
+    [tasks]
+  );
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
       <StatusBar style="dark" />
@@ -181,7 +267,9 @@ function MainScreen() {
             totalCount={tasks.length}
             doneCount={doneCount}
             completedCountTotal={completedCountTotal}
+            waterReminderEnabled={waterReminderEnabled}
             onPressAgeSwitch={() => setAgeModalOpen(true)}
+            onToggleWaterReminder={handleToggleWaterReminder}
           />
 
           <View style={styles.tabBar}>
@@ -277,6 +365,25 @@ function MainScreen() {
               tasks={tasks}
               completedCountTotal={completedCountTotal}
               onClearCompleted={clearCompleted}
+            />
+          )}
+
+          {activeTab === 'study' && (
+            <StudyModeView
+              profile={profile}
+              studyMinutes={studyMinutes}
+              studyLockUntil={studyLockUntil}
+              studySessionsCompleted={studySessionsCompleted}
+              allowCallsInStudy={allowCallsInStudy}
+              allowWhatsAppInStudy={allowWhatsAppInStudy}
+              activeTaskTitle={topActiveTaskTitle}
+              onChangeMinutes={setStudyMinutes}
+              onStartLock={handleStartStudyLock}
+              onEndLock={handleEndStudyLock}
+              onToggleCalls={() => setStudyExceptions({ allowCallsInStudy: !allowCallsInStudy })}
+              onToggleWhatsApp={() =>
+                setStudyExceptions({ allowWhatsAppInStudy: !allowWhatsAppInStudy })
+              }
             />
           )}
         </View>
@@ -376,9 +483,9 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 600,
     alignSelf: 'center',
-    paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.sm,
-    gap: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.xs,
+    gap: SPACING.sm,
   },
   tabBar: {
     flexDirection: 'row',

@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -8,7 +8,12 @@ import Animated, {
 import { AgeProfile, MotionConfig } from '../config/ageProfiles';
 import { COLORS, FONTS, RADII, SPACING } from '../theme/tokens';
 import { Priority, TodoItem } from '../types/todo';
-import { getLast7Days, toLocalDateKey } from '../utils/date';
+import {
+  addDaysToKey,
+  formatReadableDate,
+  getLast7Days,
+  toLocalDateKey,
+} from '../utils/date';
 import { MinimalBadge } from './ui/MinimalBadge';
 import { MinimalButton } from './ui/MinimalButton';
 import { MinimalCard } from './ui/MinimalCard';
@@ -51,8 +56,29 @@ export const ReviewProgressView: React.FC<ReviewProgressViewProps> = ({
   completedCountTotal,
   onClearCompleted,
 }) => {
+  const [rangeDays, setRangeDays] = useState<number | null>(7); // null = All time
+
   const total = tasks.length;
-  const doneTasks = useMemo(() => tasks.filter((t) => t.done), [tasks]);
+  const doneTasks = useMemo(
+    () =>
+      tasks
+        .filter((t) => t.done)
+        .sort((a, b) => (b.completedAt ?? b.createdAt) - (a.completedAt ?? a.createdAt)),
+    [tasks]
+  );
+
+  const todayKey = toLocalDateKey();
+  const windowStartKey = rangeDays !== null ? addDaysToKey(todayKey, -(rangeDays - 1)) : null;
+
+  const timelineTasks = useMemo(() => {
+    if (!windowStartKey) return doneTasks;
+    return doneTasks.filter((t) => {
+      const key = t.completedAt
+        ? toLocalDateKey(new Date(t.completedAt))
+        : (t.dueDate ?? toLocalDateKey(new Date(t.createdAt)));
+      return key >= windowStartKey && key <= todayKey;
+    });
+  }, [doneTasks, windowStartKey, todayKey]);
   const doneCount = doneTasks.length;
   const activeCount = total - doneCount;
   const rate = total > 0 ? Math.round((doneCount / total) * 100) : 0;
@@ -125,6 +151,109 @@ export const ReviewProgressView: React.FC<ReviewProgressViewProps> = ({
       </MinimalCard>
 
       <MinimalCard borderWidth={profile.borderWidth} shadowOffset={3} contentStyle={styles.card}>
+        <View style={styles.rowBetween}>
+          <View>
+            <Text style={styles.eyebrow}>REVIEW TIMELINE ({timelineTasks.length})</Text>
+            <Text style={styles.rangeWindowLabel}>
+              {rangeDays === null
+                ? 'All time'
+                : rangeDays === 1
+                  ? 'Today only'
+                  : `Last ${rangeDays} days (${formatReadableDate(windowStartKey!)} – Today)`}
+            </Text>
+          </View>
+          {doneCount > 0 && (
+            <MinimalButton
+              label="Clear Done"
+              size="sm"
+              variant="secondary"
+              motion={profile.motion}
+              onPress={onClearCompleted}
+            />
+          )}
+        </View>
+
+        <View style={styles.rangeControls}>
+          <View style={styles.rangePresets}>
+            {(
+              [
+                { label: '1d', days: 1 },
+                { label: '7d', days: 7 },
+                { label: '14d', days: 14 },
+                { label: '30d', days: 30 },
+                { label: 'All', days: null },
+              ] as const
+            ).map((preset) => {
+              const active = rangeDays === preset.days;
+              return (
+                <Pressable
+                  key={preset.label}
+                  onPress={() => setRangeDays(preset.days)}
+                  style={[styles.rangePill, active && styles.rangePillActive]}
+                >
+                  <Text style={[styles.rangeText, active && styles.rangeTextActive]}>
+                    {preset.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={styles.rangeStepRow}>
+            <Pressable
+              onPress={() => setRangeDays((d) => Math.max(1, (d ?? 7) - 1))}
+              style={styles.stepBtn}
+            >
+              <Text style={styles.stepBtnText}>-1d</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setRangeDays((d) => Math.min(90, (d ?? 7) + 1))}
+              style={styles.stepBtn}
+            >
+              <Text style={styles.stepBtnText}>+1d</Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {timelineTasks.length === 0 ? (
+          <Text style={styles.emptyLog}>No completed tasks in this window.</Text>
+        ) : (
+          <View style={styles.timelineList}>
+            {timelineTasks.map((t, idx) => {
+              const ts = t.completedAt ?? t.createdAt;
+              const dt = new Date(ts);
+              const dateLabel = formatReadableDate(toLocalDateKey(dt));
+              const timeLabel = dt.toLocaleTimeString(undefined, {
+                hour: '2-digit',
+                minute: '2-digit',
+              });
+              const isLast = idx === timelineTasks.length - 1;
+              return (
+                <View key={t.id} style={styles.timelineItem}>
+                  <View style={styles.timelineRail}>
+                    <View style={styles.timelineNode} />
+                    {!isLast && <View style={styles.timelineLine} />}
+                  </View>
+
+                  <View style={styles.timelineBody}>
+                    <Text style={styles.timelineTime}>
+                      {dateLabel} · {timeLabel}
+                    </Text>
+                    <View style={styles.timelineTitleRow}>
+                      <Text numberOfLines={2} style={styles.logTitle}>
+                        {t.title}
+                      </Text>
+                      <MinimalBadge label={t.tag.toUpperCase()} tone="neutral" />
+                    </View>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </MinimalCard>
+
+      <MinimalCard borderWidth={profile.borderWidth} shadowOffset={3} contentStyle={styles.card}>
         <Text style={styles.eyebrow}>7-DAY COMPLETION</Text>
         <View style={styles.chartRow}>
           {last7Days.map((day) => {
@@ -163,37 +292,6 @@ export const ReviewProgressView: React.FC<ReviewProgressViewProps> = ({
             </View>
           ))}
         </View>
-      </MinimalCard>
-
-      <MinimalCard borderWidth={profile.borderWidth} shadowOffset={3} contentStyle={styles.card}>
-        <View style={styles.rowBetween}>
-          <Text style={styles.eyebrow}>COMPLETED LOG ({doneCount})</Text>
-          {doneCount > 0 && (
-            <MinimalButton
-              label="Clear Done"
-              size="sm"
-              variant="secondary"
-              motion={profile.motion}
-              onPress={onClearCompleted}
-            />
-          )}
-        </View>
-
-        {doneTasks.length === 0 ? (
-          <Text style={styles.emptyLog}>Complete a task to see it logged here.</Text>
-        ) : (
-          <View style={styles.logList}>
-            {doneTasks.slice(0, 8).map((t) => (
-              <View key={t.id} style={styles.logRow}>
-                <Text style={styles.logCheck}>✓</Text>
-                <Text numberOfLines={1} style={styles.logTitle}>
-                  {t.title}
-                </Text>
-                <MinimalBadge label={t.tag.toUpperCase()} tone="neutral" />
-              </View>
-            ))}
-          </View>
-        )}
       </MinimalCard>
     </ScrollView>
   );
@@ -327,26 +425,107 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: COLORS.inkMuted,
   },
-  logList: {
-    gap: SPACING.xs,
+  rangeWindowLabel: {
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    color: COLORS.inkMuted,
+    marginTop: 2,
   },
-  logRow: {
+  rangeControls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
-    paddingVertical: 5,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.borderSubtle,
+    justifyContent: 'space-between',
+    gap: 6,
+    flexWrap: 'wrap',
   },
-  logCheck: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: COLORS.success,
+  rangePresets: {
+    flexDirection: 'row',
+    gap: 5,
+  },
+  rangePill: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    backgroundColor: COLORS.surfaceMuted,
+  },
+  rangePillActive: {
+    backgroundColor: COLORS.ink,
+    borderColor: COLORS.ink,
+  },
+  rangeText: {
+    fontFamily: FONTS.mono,
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.inkSecondary,
+  },
+  rangeTextActive: {
+    color: COLORS.white,
+  },
+  rangeStepRow: {
+    flexDirection: 'row',
+    gap: 5,
+  },
+  stepBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: RADII.sm,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    backgroundColor: COLORS.surface,
+  },
+  stepBtnText: {
+    fontFamily: FONTS.mono,
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.ink,
+  },
+  timelineList: {
+    gap: 0,
+  },
+  timelineItem: {
+    flexDirection: 'row',
+    gap: SPACING.md,
+  },
+  timelineRail: {
+    width: 14,
+    alignItems: 'center',
+  },
+  timelineNode: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: COLORS.ink,
+    marginTop: 4,
+  },
+  timelineLine: {
+    width: 1.5,
+    flex: 1,
+    backgroundColor: COLORS.borderSubtle,
+    marginTop: 3,
+  },
+  timelineBody: {
+    flex: 1,
+    paddingBottom: SPACING.md,
+    gap: 3,
+  },
+  timelineTime: {
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    fontWeight: '600',
+    color: COLORS.inkMuted,
+  },
+  timelineTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
   },
   logTitle: {
     flex: 1,
     fontSize: 13,
-    fontWeight: '500',
+    fontWeight: '600',
     color: COLORS.ink,
   },
 });
